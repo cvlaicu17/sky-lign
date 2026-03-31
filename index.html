@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>North Marker</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html, body {
+      width: 100%; height: 100%;
+      background: #fff;
+      color-scheme: only light;
+      overflow: hidden;
+      touch-action: none;
+      user-select: none;
+    }
+
+    #scene {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #marker {
+      /* Size: smaller of 80vw / 80vh, keep square */
+      width: min(80vw, 80vh);
+      height: min(80vw, 80vh);
+      image-rendering: pixelated;
+      will-change: transform;
+      transition: transform 0.1s linear;
+    }
+
+    #hud {
+      position: fixed;
+      bottom: max(24px, env(safe-area-inset-bottom));
+      left: 0; right: 0;
+      text-align: center;
+      font-family: -apple-system, sans-serif;
+      font-size: 14px;
+      color: rgba(255,255,255,0.5);
+      letter-spacing: 0.05em;
+      pointer-events: none;
+    }
+
+    #permission-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.85);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      z-index: 10;
+    }
+
+    #permission-overlay p {
+      font-family: -apple-system, sans-serif;
+      color: rgba(255,255,255,0.8);
+      font-size: 17px;
+      text-align: center;
+      max-width: 280px;
+      line-height: 1.5;
+    }
+
+    #permission-btn {
+      font-family: -apple-system, sans-serif;
+      font-size: 17px;
+      font-weight: 600;
+      color: #000;
+      background: #fff;
+      border: none;
+      border-radius: 12px;
+      padding: 14px 32px;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    #permission-btn:active { opacity: 0.7; }
+
+    #error-msg {
+      position: fixed;
+      top: max(20px, env(safe-area-inset-top));
+      left: 0; right: 0;
+      text-align: center;
+      font-family: -apple-system, sans-serif;
+      font-size: 13px;
+      color: #ff6b6b;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+
+<div id="scene">
+  <img id="marker" src="DICT_5X5_100_id70.webp" alt="ArUco marker">
+</div>
+
+<div id="hud">— °</div>
+<div id="error-msg"></div>
+
+<div id="permission-overlay">
+  <p>Tap below to enable the compass so the marker stays pointed North.</p>
+  <button id="permission-btn">Enable Compass</button>
+</div>
+
+<script>
+  const marker = document.getElementById('marker');
+  const hud = document.getElementById('hud');
+  const overlay = document.getElementById('permission-overlay');
+  const btn = document.getElementById('permission-btn');
+  const errorMsg = document.getElementById('error-msg');
+
+  let currentHeading = null;
+  let rafPending = false;
+
+  function applyHeading(heading) {
+    currentHeading = heading;
+    if (!rafPending) {
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        marker.style.transform = `rotate(${-currentHeading}deg)`;
+        hud.textContent = `${Math.round(currentHeading)}°`;
+      });
+    }
+  }
+
+  function onOrientation(e) {
+    const heading = e.webkitCompassHeading;
+    if (heading == null || isNaN(heading)) return;
+    applyHeading(heading);
+  }
+
+  function startListening() {
+    window.addEventListener('deviceorientation', onOrientation, true);
+  }
+
+  async function requestCompass() {
+    if (typeof DeviceOrientationEvent === 'undefined') {
+      showError('DeviceOrientationEvent not supported on this browser.');
+      return;
+    }
+
+    if (typeof DeviceOrientationEvent.requestPermission === 'function') {
+      // iOS 13+
+      let result;
+      try {
+        result = await DeviceOrientationEvent.requestPermission();
+      } catch (err) {
+        showError('Permission request failed: ' + err.message);
+        return;
+      }
+      if (result === 'granted') {
+        overlay.style.display = 'none';
+        startListening();
+        acquireWakeLock();
+      } else {
+        showError('Compass permission denied. Please allow motion access in Settings → Safari.');
+      }
+    } else {
+      // Non-iOS or older iOS — permission not required
+      overlay.style.display = 'none';
+      startListening();
+      acquireWakeLock();
+    }
+  }
+
+  async function acquireWakeLock() {
+    if (!('wakeLock' in navigator)) return;
+    try {
+      await navigator.wakeLock.request('screen');
+    } catch (_) {
+      // WakeLock not critical — ignore failure
+    }
+  }
+
+  function showError(msg) {
+    errorMsg.textContent = msg;
+    errorMsg.style.display = 'block';
+  }
+
+  btn.addEventListener('click', requestCompass);
+
+  // On non-iOS browsers (desktop, Android) the permission API doesn't exist,
+  // so we can skip the overlay entirely and start immediately.
+  if (typeof DeviceOrientationEvent !== 'undefined' &&
+      typeof DeviceOrientationEvent.requestPermission !== 'function') {
+    overlay.style.display = 'none';
+    startListening();
+    acquireWakeLock();
+  }
+</script>
+</body>
+</html>
