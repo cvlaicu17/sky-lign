@@ -11,7 +11,7 @@ Serve the files locally, then expose them over HTTPS using a tunnel (required fo
 npx serve .
 
 # Terminal 2 — create HTTPS tunnel
-npx localtunnel --port 3000
+npx localtunnel --port 3000 --subdomain sky-lign
 ```
 
 Open the printed `https://` URL in Safari on your iPhone/iPad, tap **Enable Compass**, and allow motion access.
