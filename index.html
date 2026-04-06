@@ -32,7 +32,7 @@
       height: min(60vw, 60vh);
       image-rendering: pixelated;
       will-change: transform;
-      transition: transform 0.1s linear;
+      transition: none;
     }
 
     #hud {
@@ -116,27 +116,34 @@
   const btn = document.getElementById('permission-btn');
   const errorMsg = document.getElementById('error-msg');
 
-  let lastHeading = null;
+  let smoothedHeading = null;
   let accumulatedRotation = 0;
   let rafPending = false;
+  const ALPHA = 0.15; // 0 = frozen, 1 = no smoothing
 
-  function applyHeading(heading) {
-    if (lastHeading === null) {
-      accumulatedRotation = -heading;
+  function applyHeading(rawHeading) {
+    if (smoothedHeading === null) {
+      smoothedHeading = rawHeading;
+      accumulatedRotation = -rawHeading;
     } else {
-      let delta = heading - lastHeading;
-      if (delta > 180) delta -= 360;
-      if (delta < -180) delta += 360;
-      accumulatedRotation -= delta;
+      // Shortest-arc difference to handle 0/360 wrap
+      let diff = rawHeading - smoothedHeading;
+      if (diff > 180) diff -= 360;
+      if (diff < -180) diff += 360;
+      // Nudge smoothed heading toward raw by ALPHA
+      const step = ALPHA * diff;
+      accumulatedRotation -= step;
+      smoothedHeading += step;
+      if (smoothedHeading < 0) smoothedHeading += 360;
+      if (smoothedHeading >= 360) smoothedHeading -= 360;
     }
-    lastHeading = heading;
 
     if (!rafPending) {
       rafPending = true;
       requestAnimationFrame(() => {
         rafPending = false;
         marker.style.transform = `rotate(${accumulatedRotation}deg)`;
-        hud.textContent = `${Math.round(heading)}°`;
+        hud.textContent = `${Math.round(smoothedHeading)}°`;
       });
     }
   }
