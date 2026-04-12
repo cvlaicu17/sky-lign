@@ -149,13 +149,25 @@
   }
 
   function onOrientation(e) {
-    const heading = e.webkitCompassHeading;
-    if (heading == null || isNaN(heading)) return;
+    let heading;
+    if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) {
+      // iOS: degrees clockwise from North
+      heading = e.webkitCompassHeading;
+    } else if (e.alpha != null && !isNaN(e.alpha)) {
+      // Android (deviceorientationabsolute): alpha is counterclockwise from North
+      heading = (360 - e.alpha) % 360;
+    } else {
+      return;
+    }
     applyHeading(heading);
   }
 
   function startListening() {
-    window.addEventListener('deviceorientation', onOrientation, true);
+    // deviceorientationabsolute gives North-relative heading on Android Chrome
+    const eventName = 'ondeviceorientationabsolute' in window
+      ? 'deviceorientationabsolute'
+      : 'deviceorientation';
+    window.addEventListener(eventName, onOrientation, true);
   }
 
   async function requestCompass() {
