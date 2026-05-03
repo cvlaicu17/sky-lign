@@ -5,7 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>North Marker</title>
+  <title>North QR</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.min.js"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
@@ -16,60 +21,36 @@
       overflow: hidden;
       touch-action: none;
       user-select: none;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     }
 
-    #scene {
+    .screen {
       position: fixed;
       inset: 0;
-      display: flex;
-      align-items: center;
-      justify-content: center;
+      display: none;
     }
+    .screen.active { display: block; }
 
-    #marker {
-      /* Size: smaller of 80vw / 80vh, keep square */
-      width: min(60vw, 60vh);
-      height: min(60vw, 60vh);
-      image-rendering: pixelated;
-      will-change: transform;
-      transition: none;
-    }
-
-    #hud {
-      position: fixed;
-      bottom: max(24px, env(safe-area-inset-bottom));
-      left: 0; right: 0;
-      text-align: center;
-      font-family: -apple-system, sans-serif;
-      font-size: 14px;
-      color: rgba(255,255,255,0.5);
-      letter-spacing: 0.05em;
-      pointer-events: none;
-    }
-
-    #permission-overlay {
-      position: fixed;
-      inset: 0;
-      background: rgba(0,0,0,0.85);
-      display: flex;
+    /* ---- Permission screen ---- */
+    #screen-permission {
+      background: rgba(0,0,0,0.9);
+      display: none;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       gap: 16px;
       z-index: 10;
     }
-
-    #permission-overlay p {
-      font-family: -apple-system, sans-serif;
-      color: rgba(255,255,255,0.8);
+    #screen-permission.active { display: flex; }
+    #screen-permission p {
+      color: rgba(255,255,255,0.85);
       font-size: 17px;
       text-align: center;
-      max-width: 280px;
+      max-width: 300px;
       line-height: 1.5;
+      padding: 0 16px;
     }
-
-    #permission-btn {
-      font-family: -apple-system, sans-serif;
+    .primary-btn {
       font-size: 17px;
       font-weight: 600;
       color: #000;
@@ -80,69 +61,183 @@
       cursor: pointer;
       -webkit-tap-highlight-color: transparent;
     }
+    .primary-btn:active { opacity: 0.7; }
+    .primary-btn:disabled { opacity: 0.4; cursor: default; }
 
-    #permission-btn:active { opacity: 0.7; }
+    /* ---- Map screen ---- */
+    #map {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      bottom: 120px;
+    }
+    #map-bar {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      height: 120px;
+      padding: 16px max(16px, env(safe-area-inset-left)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-right));
+      background: #111;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    #accuracy-info {
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    #accuracy-info .accuracy-value { font-size: 22px; font-weight: 600; display: block; }
+    #accuracy-info .accuracy-hint { color: rgba(255,255,255,0.6); font-size: 12px; }
+
+    /* ---- QR screen ---- */
+    #screen-qr {
+      background: #fff;
+    }
+    #qr-stage {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    #qr-canvas {
+      width: min(60vw, 60vh);
+      height: min(60vw, 60vh);
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+      will-change: transform;
+    }
+    #hud {
+      position: fixed;
+      bottom: max(24px, env(safe-area-inset-bottom));
+      left: 0; right: 0;
+      text-align: center;
+      font-size: 14px;
+      color: rgba(0,0,0,0.5);
+      letter-spacing: 0.05em;
+      pointer-events: none;
+    }
+    #qr-info {
+      position: fixed;
+      top: max(20px, env(safe-area-inset-top));
+      left: 16px;
+      font-size: 12px;
+      color: rgba(0,0,0,0.5);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      pointer-events: none;
+    }
+    #new-location-btn {
+      position: fixed;
+      top: max(16px, env(safe-area-inset-top));
+      right: 16px;
+      font-size: 14px;
+      font-weight: 500;
+      color: #000;
+      background: rgba(0,0,0,0.06);
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    #new-location-btn:active { opacity: 0.6; }
 
     #error-msg {
       position: fixed;
       top: max(20px, env(safe-area-inset-top));
       left: 0; right: 0;
       text-align: center;
-      font-family: -apple-system, sans-serif;
       font-size: 13px;
       color: #ff6b6b;
       display: none;
+      z-index: 100;
+      padding: 0 16px;
     }
   </style>
 </head>
 <body>
 
-<div id="scene">
-  <img id="marker" src="DICT_5X5_100_id70.webp" alt="ArUco marker">
-</div>
-
-<div id="hud">— °</div>
 <div id="error-msg"></div>
 
-<div id="permission-overlay">
-  <p>Tap below to enable the compass so the marker stays pointed North.</p>
-  <button id="permission-btn">Enable Compass</button>
+<!-- Screen 1: Permission -->
+<div id="screen-permission" class="screen active">
+  <p>Enable compass and GPS so we can capture your location and align the QR code to North.</p>
+  <button id="permission-btn" class="primary-btn">Enable Compass &amp; GPS</button>
+</div>
+
+<!-- Screen 2: Map confirmation -->
+<div id="screen-map" class="screen">
+  <div id="map"></div>
+  <div id="map-bar">
+    <div id="accuracy-info">
+      <span class="accuracy-value" id="accuracy-value">— m</span>
+      <span class="accuracy-hint" id="accuracy-hint">Waiting for GPS fix…</span>
+    </div>
+    <button id="confirm-btn" class="primary-btn" disabled>Confirm</button>
+  </div>
+</div>
+
+<!-- Screen 3: QR display -->
+<div id="screen-qr" class="screen">
+  <div id="qr-stage">
+    <canvas id="qr-canvas"></canvas>
+  </div>
+  <div id="qr-info"></div>
+  <button id="new-location-btn">↻ New location</button>
+  <div id="hud">— °</div>
 </div>
 
 <script>
-  const marker = document.getElementById('marker');
-  const hud = document.getElementById('hud');
-  const overlay = document.getElementById('permission-overlay');
-  const btn = document.getElementById('permission-btn');
-  const errorMsg = document.getElementById('error-msg');
+  // ====================== State ======================
+  const ACCURACY_THRESHOLD_M = 10;
 
+  const screens = {
+    permission: document.getElementById('screen-permission'),
+    map: document.getElementById('screen-map'),
+    qr: document.getElementById('screen-qr'),
+  };
+  function showScreen(name) {
+    Object.entries(screens).forEach(([k, el]) => el.classList.toggle('active', k === name));
+  }
+
+  const errorMsg = document.getElementById('error-msg');
+  function showError(msg) {
+    errorMsg.textContent = msg;
+    errorMsg.style.display = 'block';
+  }
+  function clearError() {
+    errorMsg.style.display = 'none';
+    errorMsg.textContent = '';
+  }
+
+  // ====================== Compass (existing logic) ======================
+  const qrCanvas = document.getElementById('qr-canvas');
+  const hud = document.getElementById('hud');
   let smoothedHeading = null;
   let accumulatedRotation = 0;
   let rafPending = false;
-  const ALPHA = 0.15; // 0 = frozen, 1 = no smoothing
+  let compassListening = false;
+  const ALPHA = 0.15;
 
   function applyHeading(rawHeading) {
     if (smoothedHeading === null) {
       smoothedHeading = rawHeading;
       accumulatedRotation = -rawHeading;
     } else {
-      // Shortest-arc difference to handle 0/360 wrap
       let diff = rawHeading - smoothedHeading;
       if (diff > 180) diff -= 360;
       if (diff < -180) diff += 360;
-      // Nudge smoothed heading toward raw by ALPHA
       const step = ALPHA * diff;
       accumulatedRotation -= step;
       smoothedHeading += step;
       if (smoothedHeading < 0) smoothedHeading += 360;
       if (smoothedHeading >= 360) smoothedHeading -= 360;
     }
-
     if (!rafPending) {
       rafPending = true;
       requestAnimationFrame(() => {
         rafPending = false;
-        marker.style.transform = `rotate(${accumulatedRotation}deg)`;
+        qrCanvas.style.transform = `rotate(${accumulatedRotation}deg)`;
         hud.textContent = `${Math.round(smoothedHeading)}°`;
       });
     }
@@ -151,10 +246,8 @@
   function onOrientation(e) {
     let heading;
     if (e.webkitCompassHeading != null && !isNaN(e.webkitCompassHeading)) {
-      // iOS: degrees clockwise from North
       heading = e.webkitCompassHeading;
     } else if (e.alpha != null && !isNaN(e.alpha)) {
-      // Android (deviceorientationabsolute): alpha is counterclockwise from North
       heading = (360 - e.alpha) % 360;
     } else {
       return;
@@ -162,68 +255,185 @@
     applyHeading(heading);
   }
 
-  function startListening() {
-    // deviceorientationabsolute gives North-relative heading on Android Chrome
+  function startCompassListening() {
+    if (compassListening) return;
+    compassListening = true;
     const eventName = 'ondeviceorientationabsolute' in window
       ? 'deviceorientationabsolute'
       : 'deviceorientation';
     window.addEventListener(eventName, onOrientation, true);
   }
 
-  async function requestCompass() {
-    if (typeof DeviceOrientationEvent === 'undefined') {
-      showError('DeviceOrientationEvent not supported on this browser.');
-      return;
-    }
-
+  async function requestCompassPermission() {
+    if (typeof DeviceOrientationEvent === 'undefined') return false;
     if (typeof DeviceOrientationEvent.requestPermission === 'function') {
-      // iOS 13+
-      let result;
       try {
-        result = await DeviceOrientationEvent.requestPermission();
+        const result = await DeviceOrientationEvent.requestPermission();
+        if (result !== 'granted') {
+          showError('Compass permission denied.');
+          return false;
+        }
       } catch (err) {
-        showError('Permission request failed: ' + err.message);
-        return;
+        showError('Compass permission failed: ' + err.message);
+        return false;
       }
-      if (result === 'granted') {
-        overlay.style.display = 'none';
-        startListening();
-        acquireWakeLock();
-      } else {
-        showError('Compass permission denied. Please allow motion access in Settings → Safari.');
-      }
-    } else {
-      // Non-iOS or older iOS — permission not required
-      overlay.style.display = 'none';
-      startListening();
-      acquireWakeLock();
     }
+    startCompassListening();
+    return true;
   }
 
   async function acquireWakeLock() {
     if (!('wakeLock' in navigator)) return;
-    try {
-      await navigator.wakeLock.request('screen');
-    } catch (_) {
-      // WakeLock not critical — ignore failure
+    try { await navigator.wakeLock.request('screen'); } catch (_) {}
+  }
+
+  // ====================== Map / Geolocation ======================
+  let map = null;
+  let mapMarker = null;
+  let accuracyCircle = null;
+  let lastFix = null;        // { lat, lon, accuracy }
+  let watchId = null;
+
+  const accuracyValue = document.getElementById('accuracy-value');
+  const accuracyHint = document.getElementById('accuracy-hint');
+  const confirmBtn = document.getElementById('confirm-btn');
+
+  function ensureMap(lat, lon) {
+    if (map) return;
+    map = L.map('map', {
+      zoomControl: true,
+      attributionControl: true,
+    }).setView([lat, lon], 18);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap',
+    }).addTo(map);
+    mapMarker = L.marker([lat, lon]).addTo(map);
+    accuracyCircle = L.circle([lat, lon], { radius: 0, color: '#1e88e5', weight: 1, fillOpacity: 0.15 }).addTo(map);
+  }
+
+  function onPosition(pos) {
+    const { latitude, longitude, accuracy } = pos.coords;
+    lastFix = { lat: latitude, lon: longitude, accuracy };
+
+    ensureMap(latitude, longitude);
+    mapMarker.setLatLng([latitude, longitude]);
+    accuracyCircle.setLatLng([latitude, longitude]).setRadius(accuracy);
+    map.setView([latitude, longitude], map.getZoom());
+    // Resize fix in case the map container was hidden when initialized
+    setTimeout(() => map && map.invalidateSize(), 0);
+
+    accuracyValue.textContent = `${accuracy.toFixed(1)} m`;
+    if (accuracy <= ACCURACY_THRESHOLD_M) {
+      accuracyHint.textContent = 'Ready — tap Confirm to generate QR.';
+      confirmBtn.disabled = false;
+    } else {
+      accuracyHint.textContent = `Waiting for accuracy ≤ ${ACCURACY_THRESHOLD_M} m…`;
+      confirmBtn.disabled = true;
     }
   }
 
-  function showError(msg) {
-    errorMsg.textContent = msg;
-    errorMsg.style.display = 'block';
+  function onPositionError(err) {
+    showError('GPS error: ' + err.message);
+    accuracyHint.textContent = 'GPS unavailable. Check permissions.';
   }
 
-  btn.addEventListener('click', requestCompass);
+  function startWatchingPosition() {
+    if (!('geolocation' in navigator)) {
+      showError('Geolocation not supported on this browser.');
+      return;
+    }
+    if (watchId !== null) return;
+    watchId = navigator.geolocation.watchPosition(onPosition, onPositionError, {
+      enableHighAccuracy: true,
+      maximumAge: 0,
+      timeout: 30000,
+    });
+  }
 
-  // On non-iOS browsers (desktop, Android) the permission API doesn't exist,
-  // so we can skip the overlay entirely and start immediately.
-  if (typeof DeviceOrientationEvent !== 'undefined' &&
-      typeof DeviceOrientationEvent.requestPermission !== 'function') {
-    overlay.style.display = 'none';
-    startListening();
+  function stopWatchingPosition() {
+    if (watchId !== null) {
+      navigator.geolocation.clearWatch(watchId);
+      watchId = null;
+    }
+  }
+
+  // ====================== QR ======================
+  const qrInfo = document.getElementById('qr-info');
+
+  function renderQR(lat, lon) {
+    const payload = `geo:${lat.toFixed(6)},${lon.toFixed(6)}`;
+    // Type 0 = auto-detect smallest version that fits; 'M' error correction.
+    const qr = qrcode(0, 'M');
+    qr.addData(payload);
+    qr.make();
+
+    const moduleCount = qr.getModuleCount();
+    // Render to canvas at a fixed pixel size; CSS scales it. Use device pixel ratio
+    // for crispness and a quiet zone of 4 modules per spec.
+    const QUIET = 4;
+    const totalModules = moduleCount + QUIET * 2;
+    const dpr = window.devicePixelRatio || 1;
+    const cssSize = Math.min(window.innerWidth, window.innerHeight) * 0.6;
+    const pxPerModule = Math.max(2, Math.floor((cssSize * dpr) / totalModules));
+    const canvasSize = pxPerModule * totalModules;
+
+    qrCanvas.width = canvasSize;
+    qrCanvas.height = canvasSize;
+    const ctx = qrCanvas.getContext('2d');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvasSize, canvasSize);
+    ctx.fillStyle = '#000';
+    for (let r = 0; r < moduleCount; r++) {
+      for (let c = 0; c < moduleCount; c++) {
+        if (qr.isDark(r, c)) {
+          ctx.fillRect(
+            (c + QUIET) * pxPerModule,
+            (r + QUIET) * pxPerModule,
+            pxPerModule,
+            pxPerModule
+          );
+        }
+      }
+    }
+    qrInfo.textContent = payload;
+  }
+
+  // ====================== Flow wiring ======================
+  const permissionBtn = document.getElementById('permission-btn');
+  const newLocationBtn = document.getElementById('new-location-btn');
+
+  permissionBtn.addEventListener('click', async () => {
+    clearError();
+    permissionBtn.disabled = true;
+    // Request compass first (iOS requires the user gesture for this prompt).
+    await requestCompassPermission();
+    // Switch to map screen and start GPS regardless of compass outcome —
+    // a missing compass shouldn't block capturing a location.
+    showScreen('map');
     acquireWakeLock();
-  }
+    startWatchingPosition();
+    // Leaflet needs a layout pass after the screen becomes visible.
+    setTimeout(() => map && map.invalidateSize(), 50);
+  });
+
+  confirmBtn.addEventListener('click', () => {
+    if (!lastFix) return;
+    renderQR(lastFix.lat, lastFix.lon);
+    stopWatchingPosition();
+    showScreen('qr');
+  });
+
+  newLocationBtn.addEventListener('click', () => {
+    // Reset and start a fresh fix.
+    lastFix = null;
+    confirmBtn.disabled = true;
+    accuracyValue.textContent = '— m';
+    accuracyHint.textContent = 'Waiting for GPS fix…';
+    showScreen('map');
+    startWatchingPosition();
+    setTimeout(() => map && map.invalidateSize(), 50);
+  });
 </script>
 </body>
 </html>
